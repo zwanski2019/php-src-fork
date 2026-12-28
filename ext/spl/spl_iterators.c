@@ -2813,6 +2813,13 @@ static zend_result spl_append_it_next_iterator(spl_dual_it_object *intern) /* {{
 		zval *it;
 
 		it  = intern->u.append.iterator->funcs->get_current_data(intern->u.append.iterator);
+		ZVAL_DEREF(it);
+		/* The inner ArrayIterator can be modified through getArrayIterator() */
+		if (Z_TYPE_P(it) != IS_OBJECT || !instanceof_function(Z_OBJCE_P(it), zend_ce_iterator)) {
+			zend_type_error("AppendIterator can only iterate over Iterator objects, %s given",
+				zend_zval_value_name(it));
+			return FAILURE;
+		}
 		ZVAL_COPY(&intern->inner.zobject, it);
 		intern->inner.ce = Z_OBJCE_P(it);
 		intern->inner.iterator = intern->inner.ce->get_iterator(intern->inner.ce, it, 0);
@@ -2872,7 +2879,9 @@ PHP_METHOD(AppendIterator, append)
 			intern->u.append.iterator->funcs->rewind(intern->u.append.iterator);
 		}
 		do {
-			spl_append_it_next_iterator(intern);
+			if (spl_append_it_next_iterator(intern) != SUCCESS) {
+				return;
+			}
 		} while (Z_OBJ(intern->inner.zobject) != Z_OBJ_P(it));
 		spl_append_it_fetch(intern);
 	}
