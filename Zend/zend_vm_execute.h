@@ -6710,6 +6710,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -6831,7 +6832,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 		} else {
-			name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+			zval *name_zv = RT_CONSTANT(opline, opline->op2);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -6867,6 +6874,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 
 
@@ -6878,6 +6888,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -6967,7 +6978,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 		} else {
-			name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+			zval *name_zv = RT_CONSTANT(opline, opline->op2);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -6988,6 +7005,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 
 
@@ -7908,6 +7928,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -7930,6 +7951,11 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 	if (IS_CONST == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -7939,13 +7965,16 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if (IS_CONST != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -9299,6 +9328,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -9420,7 +9450,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -9456,6 +9492,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -9467,6 +9506,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -9556,7 +9596,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -9577,6 +9623,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -10301,6 +10350,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -10323,6 +10373,11 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 	if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -10332,13 +10387,16 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if ((IS_TMP_VAR|IS_VAR) != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -11798,6 +11856,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -11919,7 +11978,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -11955,6 +12020,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 
 
@@ -11966,6 +12034,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -12055,7 +12124,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -12076,6 +12151,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 
 
@@ -12799,6 +12877,7 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = RT_CONSTANT(opline, opline->op1);
@@ -12821,6 +12900,11 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 	if (IS_CV == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -12830,13 +12914,16 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PRO
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if (IS_CV != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -16235,6 +16322,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_TMPVAR_CONST_
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -16356,7 +16444,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 		} else {
-			name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+			zval *name_zv = RT_CONSTANT(opline, opline->op2);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -16392,6 +16486,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -16403,6 +16500,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_TMPVAR_CONST
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -16492,7 +16590,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 		} else {
-			name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+			zval *name_zv = RT_CONSTANT(opline, opline->op2);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -16513,6 +16617,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -16964,6 +17071,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -16986,6 +17094,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 	if (IS_CONST == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -16995,13 +17108,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if (IS_CONST != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -17728,6 +17844,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_TMPVAR_TMPVAR
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -17849,7 +17966,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -17885,6 +18008,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -17896,6 +18022,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_TMPVAR_TMPVA
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -17985,7 +18112,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -18006,6 +18139,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -18429,6 +18565,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -18451,6 +18588,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 	if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -18460,13 +18602,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if ((IS_TMP_VAR|IS_VAR) != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -19137,6 +19282,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_TMPVAR_CV_HAN
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -19258,7 +19404,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -19294,6 +19446,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -19305,6 +19460,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_TMPVAR_CV_HA
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -19394,7 +19550,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -19415,6 +19577,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -19838,6 +20003,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -19860,6 +20026,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 	if (IS_CV == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -19869,13 +20040,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_TM
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if (IS_CV != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -23592,6 +23766,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_VAR_CONST_H
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -23619,6 +23794,11 @@ assign_op_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -23665,6 +23845,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -23814,6 +23997,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_VAR_CONST_HAN
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -23839,6 +24023,11 @@ pre_incdec_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -23864,6 +24053,10 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
+
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
@@ -23879,6 +24072,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_VAR_CONST_HA
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -23904,6 +24098,11 @@ post_incdec_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -23926,6 +24125,10 @@ post_incdec_object:
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -24095,6 +24298,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_CONST_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -24209,7 +24413,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -24236,6 +24446,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -24249,6 +24462,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_CONST_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -24363,7 +24577,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -24390,6 +24610,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -24403,6 +24626,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_CONST_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -24517,7 +24741,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -24544,6 +24774,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -24557,6 +24790,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_CONST_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -24671,7 +24905,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -24697,6 +24937,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -26220,6 +26463,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_VAR_CONST_HANDL
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -26243,16 +26487,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_VAR_CONST_HANDL
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if (IS_CONST != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -26595,6 +26849,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_VAR_TMPVAR_
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -26622,6 +26877,11 @@ assign_op_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -26668,6 +26928,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -26819,6 +27082,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_VAR_TMPVAR_HA
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -26844,6 +27108,11 @@ pre_incdec_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -26869,6 +27138,9 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -26885,6 +27157,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_VAR_TMPVAR_H
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -26910,6 +27183,11 @@ post_incdec_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -26933,6 +27211,9 @@ post_incdec_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -27103,6 +27384,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_TMPVAR_OP_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -27217,7 +27499,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -27244,6 +27532,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -27257,6 +27548,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_TMPVAR_OP_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -27371,7 +27663,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -27398,6 +27696,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -27411,6 +27712,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_TMPVAR_OP_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -27525,7 +27827,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -27552,6 +27860,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -27565,6 +27876,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_TMPVAR_OP_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -27679,7 +27991,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -27705,6 +28023,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -28746,6 +29067,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_VAR_TMPVAR_HAND
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -28769,17 +29091,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_VAR_TMPVAR_HAND
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if ((IS_TMP_VAR|IS_VAR) != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -30960,6 +31291,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_VAR_CV_HAND
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -30987,6 +31319,11 @@ assign_op_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -31033,6 +31370,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -31182,6 +31522,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_VAR_CV_HANDLE
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -31207,6 +31548,11 @@ pre_incdec_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -31232,6 +31578,10 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
+
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
@@ -31247,6 +31597,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_VAR_CV_HANDL
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -31272,6 +31623,11 @@ post_incdec_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -31294,6 +31650,10 @@ post_incdec_object:
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -31463,6 +31823,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_CV_OP_DATA
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -31577,7 +31938,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -31604,6 +31971,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -31617,6 +31987,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_CV_OP_DATA
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -31731,7 +32102,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -31758,6 +32135,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -31771,6 +32151,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_CV_OP_DATA
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -31885,7 +32266,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -31912,6 +32299,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -31925,6 +32315,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_VAR_CV_OP_DATA
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -32039,7 +32430,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -32065,6 +32462,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -33201,6 +33601,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_VAR_CV_HANDLER(
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -33224,16 +33625,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_VAR_CV_HANDLER(
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if (IS_CV != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -33632,6 +34043,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_UNUSED_CONS
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -33659,6 +34071,11 @@ assign_op_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -33705,6 +34122,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 
 
@@ -33724,6 +34144,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_UNUSED_CONST_
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -33749,6 +34170,11 @@ pre_incdec_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -33774,6 +34200,10 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
+
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
@@ -33789,6 +34219,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_UNUSED_CONST
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -33814,6 +34245,11 @@ post_incdec_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -33837,6 +34273,10 @@ post_incdec_object:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
+
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
@@ -33846,6 +34286,7 @@ static zend_always_inline ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -33967,7 +34408,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 		} else {
-			name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+			zval *name_zv = RT_CONSTANT(opline, opline->op2);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -34003,6 +34450,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 
 
@@ -34057,6 +34507,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_UNUSED_CONST
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -34146,7 +34597,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 		} else {
-			name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+			zval *name_zv = RT_CONSTANT(opline, opline->op2);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -34167,6 +34624,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 
 
@@ -34213,6 +34673,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_CONST_O
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -34327,7 +34788,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -34354,6 +34821,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -34367,6 +34837,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_CONST_O
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -34481,7 +34952,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -34508,6 +34985,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -34521,6 +35001,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_CONST_O
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -34635,7 +35116,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -34662,6 +35149,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -34675,6 +35165,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_CONST_O
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -34789,7 +35280,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -34815,6 +35312,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -35468,6 +35968,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_UNUSED_CONST_HA
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -35491,16 +35992,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_UNUSED_CONST_HA
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if (IS_CONST != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -35513,6 +36024,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -35535,6 +36047,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 	if (IS_CONST == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -35544,13 +36061,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if (IS_CONST != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -35820,6 +36340,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_UNUSED_TMPV
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -35847,6 +36368,11 @@ assign_op_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -35893,6 +36419,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -35912,6 +36441,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_UNUSED_TMPVAR
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -35937,6 +36467,11 @@ pre_incdec_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -35962,6 +36497,9 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -35978,6 +36516,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_UNUSED_TMPVA
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -36003,6 +36542,11 @@ post_incdec_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -36026,6 +36570,9 @@ post_incdec_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -36036,6 +36583,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_UNUSED_TMPVAR
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -36157,7 +36705,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -36193,6 +36747,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -36242,6 +36799,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_UNUSED_TMPVA
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -36331,7 +36889,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -36352,6 +36916,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -36398,6 +36965,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_TMPVAR_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -36512,7 +37080,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -36539,6 +37113,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	/* assign_obj has two opcodes! */
@@ -36552,6 +37129,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_TMPVAR_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -36666,7 +37244,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -36693,6 +37277,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	/* assign_obj has two opcodes! */
@@ -36706,6 +37293,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_TMPVAR_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -36820,7 +37408,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -36847,6 +37441,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	/* assign_obj has two opcodes! */
@@ -36860,6 +37457,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_TMPVAR_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -36974,7 +37572,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -37000,6 +37604,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -37474,6 +38081,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_UNUSED_TMPVAR_H
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -37497,17 +38105,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_UNUSED_TMPVAR_H
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if ((IS_TMP_VAR|IS_VAR) != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -37520,6 +38137,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -37542,6 +38160,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 	if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -37551,13 +38174,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if ((IS_TMP_VAR|IS_VAR) != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -38477,6 +39103,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_UNUSED_CV_H
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -38504,6 +39131,11 @@ assign_op_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -38550,6 +39182,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 
 
@@ -38569,6 +39204,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_UNUSED_CV_HAN
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -38594,6 +39230,11 @@ pre_incdec_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -38619,6 +39260,10 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
+
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
@@ -38634,6 +39279,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_UNUSED_CV_HA
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -38659,6 +39305,11 @@ post_incdec_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -38682,6 +39333,10 @@ post_incdec_object:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
+
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
@@ -38691,6 +39346,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_UNUSED_CV_HAN
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -38812,7 +39468,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -38848,6 +39510,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 
 
@@ -38897,6 +39562,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_UNUSED_CV_HA
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -38986,7 +39652,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -39007,6 +39679,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 
 
@@ -39053,6 +39728,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_CV_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -39167,7 +39843,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -39194,6 +39876,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -39207,6 +39892,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_CV_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -39321,7 +40007,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -39348,6 +40040,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -39361,6 +40056,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_CV_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -39475,7 +40171,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -39502,6 +40204,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -39515,6 +40220,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_UNUSED_CV_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -39629,7 +40335,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -39655,6 +40367,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -40128,6 +40843,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_UNUSED_CV_HANDL
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -40151,16 +40867,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_UNUSED_CV_HANDL
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if (IS_CV != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -40173,6 +40899,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = &EX(This);
@@ -40195,6 +40922,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 	if (IS_CV == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -40204,13 +40936,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_UN
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if (IS_CV != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -42638,6 +43373,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_CV_CONST_HA
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -42665,6 +43401,11 @@ assign_op_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -42711,6 +43452,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 
 
@@ -42860,6 +43604,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_CV_CONST_HAND
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -42885,6 +43630,11 @@ pre_incdec_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -42910,6 +43660,10 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
+
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
@@ -42925,6 +43679,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_CV_CONST_HAN
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -42950,6 +43705,11 @@ post_incdec_object:
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -42972,6 +43732,10 @@ post_incdec_object:
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -43094,6 +43858,7 @@ static zend_always_inline ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = EX_VAR(opline->op1.var);
@@ -43215,7 +43980,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 		} else {
-			name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+			zval *name_zv = RT_CONSTANT(opline, opline->op2);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -43251,6 +44022,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 
 
@@ -43305,6 +44079,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_CV_CONST_HAN
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_cv_BP_VAR_IS(opline->op1.var EXECUTE_DATA_CC);
@@ -43394,7 +44169,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 		} else {
-			name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+			zval *name_zv = RT_CONSTANT(opline, opline->op2);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -43415,6 +44196,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 
 
@@ -43461,6 +44245,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_CONST_OP_DA
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -43575,7 +44360,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -43602,6 +44393,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -43615,6 +44409,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_CONST_OP_DA
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -43729,7 +44524,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -43756,6 +44557,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -43769,6 +44573,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_CONST_OP_DA
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -43883,7 +44688,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -43910,6 +44721,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -43923,6 +44737,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_CONST_OP_DA
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -44037,7 +44852,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
-		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
+		zval *name_zv = RT_CONSTANT(opline, opline->op2);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -44063,6 +44884,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -45447,6 +46271,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_CV_CONST_HANDLE
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = EX_VAR(opline->op1.var);
@@ -45470,16 +46295,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_CV_CONST_HANDLE
 		if (IS_CONST == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if (IS_CONST != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -45571,6 +46406,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_cv_BP_VAR_IS(opline->op1.var EXECUTE_DATA_CC);
@@ -45593,6 +46429,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 	if (IS_CONST == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -45602,13 +46443,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CONST == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if (IS_CONST != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if (IS_CONST != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -46594,6 +47438,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_CV_TMPVAR_H
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -46621,6 +47466,11 @@ assign_op_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -46667,6 +47517,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -46818,6 +47671,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_CV_TMPVAR_HAN
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -46843,6 +47697,11 @@ pre_incdec_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -46868,6 +47727,9 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -46884,6 +47746,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_CV_TMPVAR_HA
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -46909,6 +47772,11 @@ post_incdec_object:
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -46932,6 +47800,9 @@ post_incdec_object:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -47054,6 +47925,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_CV_TMPVAR_HAN
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = EX_VAR(opline->op1.var);
@@ -47175,7 +48047,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -47211,6 +48089,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -47260,6 +48141,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_CV_TMPVAR_HA
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_cv_BP_VAR_IS(opline->op1.var EXECUTE_DATA_CC);
@@ -47349,7 +48231,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -47370,6 +48258,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -47416,6 +48307,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_TMPVAR_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -47530,7 +48422,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -47557,6 +48455,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	/* assign_obj has two opcodes! */
@@ -47570,6 +48471,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_TMPVAR_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -47684,7 +48586,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -47711,6 +48619,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	/* assign_obj has two opcodes! */
@@ -47724,6 +48635,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_TMPVAR_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -47838,7 +48750,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -47865,6 +48783,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	/* assign_obj has two opcodes! */
@@ -47878,6 +48799,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_TMPVAR_OP_D
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -47992,7 +48914,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_var(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -48018,6 +48946,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -49204,6 +50135,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_CV_TMPVAR_HANDL
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = EX_VAR(opline->op1.var);
@@ -49227,17 +50159,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_CV_TMPVAR_HANDL
 		if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if ((IS_TMP_VAR|IS_VAR) != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
 
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -49329,6 +50270,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_cv_BP_VAR_IS(opline->op1.var EXECUTE_DATA_CC);
@@ -49351,6 +50293,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 	if ((IS_TMP_VAR|IS_VAR) == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -49360,13 +50307,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), (((IS_TMP_VAR|IS_VAR) == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if ((IS_TMP_VAR|IS_VAR) != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if ((IS_TMP_VAR|IS_VAR) != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 	ZEND_VM_SMART_BRANCH(result, 1);
@@ -52106,6 +53056,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_OP_SPEC_CV_CV_HANDL
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -52133,6 +53084,11 @@ assign_op_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -52179,6 +53135,9 @@ assign_op_object:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 	FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 
 
@@ -52328,6 +53287,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_PRE_INC_OBJ_SPEC_CV_CV_HANDLER
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -52353,6 +53313,11 @@ pre_incdec_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				UNDEF_RESULT();
@@ -52378,6 +53343,10 @@ pre_incdec_object:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
+
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
@@ -52393,6 +53362,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_POST_INC_OBJ_SPEC_CV_CV_HANDLE
 	zend_property_info *prop_info;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -52418,6 +53388,11 @@ post_incdec_object:
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(property);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(property) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(property, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
@@ -52440,6 +53415,10 @@ post_incdec_object:
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -52562,6 +53541,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_R_SPEC_CV_CV_HANDLER
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = EX_VAR(opline->op1.var);
@@ -52683,7 +53663,13 @@ fetch_obj_r_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -52719,6 +53705,9 @@ fetch_obj_r_copy:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_r_finish:
 
 
@@ -52768,6 +53757,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_FETCH_OBJ_IS_SPEC_CV_CV_HANDLE
 	USE_OPLINE
 	zval *container;
 	void **cache_slot = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_cv_BP_VAR_IS(opline->op1.var EXECUTE_DATA_CC);
@@ -52857,7 +53847,13 @@ fetch_obj_is_fast_copy:
 			}
 			name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 		} else {
-			name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+			zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+			if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = zobj;
+				GC_ADDREF(held_obj);
+			}
+			name = zval_try_get_tmp_string(name_zv, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				ZVAL_UNDEF(EX_VAR(opline->result.var));
 				break;
@@ -52878,6 +53874,9 @@ fetch_obj_is_copy:
 		}
 	} while (0);
 
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 fetch_obj_is_finish:
 
 
@@ -52924,6 +53923,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_CV_OP_DATA_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -53038,7 +54038,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -53065,6 +54071,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -53078,6 +54087,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_CV_OP_DATA_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -53192,7 +54202,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -53219,6 +54235,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -53232,6 +54251,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_CV_OP_DATA_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -53346,7 +54366,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
 			UNDEF_RESULT();
@@ -53373,6 +54399,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	/* assign_obj has two opcodes! */
@@ -53386,6 +54415,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ASSIGN_OBJ_SPEC_CV_CV_OP_DATA_
 	zval *object, *value, tmp;
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 	zend_refcounted *garbage = NULL;
 
 	SAVE_OPLINE();
@@ -53500,7 +54530,13 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
-		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
+		zval *name_zv = _get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC);
+		if (UNEXPECTED(Z_TYPE_P(name_zv) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = zobj;
+			GC_ADDREF(held_obj);
+		}
+		name = zval_try_get_tmp_string(name_zv, &tmp_name);
 		if (UNEXPECTED(!name)) {
 
 			UNDEF_RESULT();
@@ -53526,6 +54562,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -54807,6 +55846,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_CV_CV_HANDLER(Z
 	zval *container;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = EX_VAR(opline->op1.var);
@@ -54830,16 +55870,26 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_UNSET_OBJ_SPEC_CV_CV_HANDLER(Z
 		if (IS_CV == IS_CONST) {
 			name = Z_STR_P(offset);
 		} else {
+			if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+				/* The name's __toString() may release the object. */
+				held_obj = Z_OBJ_P(container);
+				GC_ADDREF(held_obj);
+			}
 			name = zval_try_get_tmp_string(offset, &tmp_name);
 			if (UNEXPECTED(!name)) {
 				break;
 			}
 		}
-		Z_OBJ_HT_P(container)->unset_property(Z_OBJ_P(container), name, ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
+		zend_object *zobj = held_obj ? held_obj : Z_OBJ_P(container);
+		zobj->handlers->unset_property(zobj, name, ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value) : NULL));
 		if (IS_CV != IS_CONST) {
 			zend_tmp_string_release(tmp_name);
 		}
 	} while (0);
+
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
@@ -54931,6 +55981,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 	int result;
 	zval *offset;
 	zend_string *name, *tmp_name;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	container = _get_zval_ptr_cv_BP_VAR_IS(opline->op1.var EXECUTE_DATA_CC);
@@ -54953,6 +56004,11 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 	if (IS_CV == IS_CONST) {
 		name = Z_STR_P(offset);
 	} else {
+		if (UNEXPECTED(Z_TYPE_P(offset) != IS_STRING)) {
+			/* The name's __toString() may release the object. */
+			held_obj = Z_OBJ_P(container);
+			GC_ADDREF(held_obj);
+		}
 		name = zval_try_get_tmp_string(offset, &tmp_name);
 		if (UNEXPECTED(!name)) {
 			result = 0;
@@ -54962,13 +56018,16 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_ISSET_ISEMPTY_PROP_OBJ_SPEC_CV
 
 	result =
 		(opline->extended_value & ZEND_ISEMPTY) ^
-		Z_OBJ_HT_P(container)->has_property(Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
+		(held_obj ? held_obj : Z_OBJ_P(container))->handlers->has_property(held_obj ? held_obj : Z_OBJ_P(container), name, (opline->extended_value & ZEND_ISEMPTY), ((IS_CV == IS_CONST) ? CACHE_ADDR(opline->extended_value & ~ZEND_ISEMPTY) : NULL));
 
 	if (IS_CV != IS_CONST) {
 		zend_tmp_string_release(tmp_name);
 	}
 
 isset_object_finish:
+	if (IS_CV != IS_CONST && UNEXPECTED(held_obj)) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	ZEND_VM_SMART_BRANCH(result, 1);

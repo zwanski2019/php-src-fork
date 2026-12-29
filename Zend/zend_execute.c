@@ -3444,6 +3444,21 @@ static zend_always_inline void zend_fetch_property_address(zval *result, zval *c
 
 	if (prop_op_type == IS_CONST) {
 		name = Z_STR_P(prop_ptr);
+	} else if (UNEXPECTED(Z_TYPE_P(prop_ptr) != IS_STRING)) {
+		/* The name's __toString() may release the object. */
+		GC_ADDREF(zobj);
+		name = zval_get_tmp_string(prop_ptr, &tmp_name);
+		if (UNEXPECTED(GC_DELREF(zobj) == 0)) {
+			zend_tmp_string_release(tmp_name);
+			zend_objects_store_del(zobj);
+			/* Nothing is left to write to. */
+			if (opline->opcode == ZEND_ASSIGN_OBJ_REF) {
+				ZVAL_ERROR(result);
+			} else {
+				ZVAL_NULL(result);
+			}
+			return;
+		}
 	} else {
 		name = zval_get_tmp_string(prop_ptr, &tmp_name);
 	}
